@@ -1,0 +1,44 @@
+[package]
+name = "portracker-app"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "portracker_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "portracker-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros", "uuid", "chrono", "rust_decimal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tower-http = { version = "0.6", features = ["trace"] }
+dotenvy = "0.15"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+chrono-tz = "0.10"
+rust_decimal = { version = "1", features = ["serde-with-float"] }
+argon2 = "0.5"
+jsonwebtoken = "9"
+sha2 = "0.10"
+base64 = "0.22"
+aes-gcm = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[dev-dependencies]
+rust_decimal_macros = "1"
+
+# Argon2 is far too slow unoptimized; this keeps dev/test password hashing fast.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
