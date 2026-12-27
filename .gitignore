@@ -4,4 +4,4 @@
 !.env.example
 tools/secrets/
 .DS_Store
-/target
+rust_native/target
