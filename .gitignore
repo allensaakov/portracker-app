@@ -1,1 +1,7 @@
 .vscode
+.env
+.env.*
+!.env.example
+tools/secrets/
+.DS_Store
+/target
