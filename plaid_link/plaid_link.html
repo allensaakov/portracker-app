@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portracker — Link a Plaid Account</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 24px; background: #f5f5f7; color: #111; }
+  .container { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 1.25rem; margin: 0 0 16px; }
+  .card { background: #fff; border: 1px solid #d1d1d1; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  label { display: block; font-size: 0.85rem; color: #555; margin-bottom: 6px; font-weight: 600; }
+  input, select { width: 100%; padding: 8px 10px; margin-bottom: 14px; border: 1px solid #bfbfbf; border-radius: 8px; font-size: 0.95rem; }
+  input:focus { outline: 2px solid #0070c9; border-color: transparent; }
+  button { width: 100%; padding: 10px; border: none; border-radius: 8px; background: #0070c9; color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; }
+  button:disabled { background: #9db3c8; cursor: not-allowed; }
+  button.link { background: #004aad; }
+  button.link:hover:not(:disabled) { background: #003d8f; }
+  .row { margin-top: 10px; }
+  .pill { display: inline-block; font-size: 0.75rem; padding: 2px 8px; border-radius: 10px; background: #e6e6e6; color: #333; margin-right: 6px; margin-bottom: 6px; }
+  #log { margin-top: 14px; font-size: 0.85rem; max-height: 220px; overflow: auto; background: #fafafa; border: 1px solid #e0e0e0; border-radius: 8px; padding: 10px; white-space: pre-wrap; }
+  .ok { color: #1a7a1a; } .err { color: #b31a1a; } .muted { color: #666; }
+  .hidden { display: none; }
+  .api-note { font-size: 0.8rem; color: #666; margin-top: 16px; border-top: 1px solid #e0e0e0; padding-top: 10px; }
+</style>
+<body>
+<div class="container">
+  <h1>Portracker — Link a Plaid Account</h1>
+
+  <div class="card">
+    <label>API base URL</label>
+    <input id="apiBase" value="http://localhost:8080" placeholder="http://localhost:8080">
+
+    <label>Access token (JWT)</label>
+    <input id="accessToken" type="password" placeholder="Paste your access token from /auth/login">
+
+    <label>Link kind</label>
+    <select id="kind">
+      <option value="banking">banking — balances &amp; transactions</option>
+      <option value="investments">investments — holdings &amp; investment transactions</option>
+    </select>
+
+    <button id="start" class="link" disabled>Open Plaid Link</button>
+
+    <div id="status" class="row muted"></div>
+    <div id="log"></div>
+  </div>
+
+  <p class="api-note">
+    Gets a link_token from <code>POST /plaid/link-token</code>, opens Plaid Link, then exchanges the
+    public_token at <code>POST /plaid/exchange</code>. Both calls send your access token as a Bearer header.
+    Works against the Plaid <b>sandbox</b> environment by default.
+  </p>
+</div>
+
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const log = (msg, cls) => {
+    const el = $('log');
+    const line = document.createElement('div');
+    line.textContent = new Date().toLocaleTimeString() + ' — ' + msg;
+    if (cls) line.className = cls;
+    el.appendChild(line);
+    el.scrollTop = el.scrollHeight;
+  };
+
+  let linkHandler = null;
+
+  function headers(token) {
+    return { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' };
+  }
+
+  function enabled(start) {
+    $('start').disabled = start;
+    if (start) { $('start').textContent = 'Opening Link…'; $('start').classList.add('link'); }
+    else { $('start').textContent = 'Open Plaid Link'; }
+  }
+
+  async function getLinkToken(base, token, kind) {
+    const res = await fetch(base + '/plaid/link-token', {
+      method: 'POST', headers: headers(token),
+      body: JSON.stringify({ kind })
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error('link-token failed (' + res.status + '): ' + (body.error || res.statusText));
+    }
+    const data = await res.json();
+    if (!data.link_token) throw new Error('no link_token returned');
+    return data.link_token;
+  }
+
+  async function exchange(base, token, publicToken) {
+    const res = await fetch(base + '/plaid/exchange', {
+      method: 'POST', headers: headers(token),
+      body: JSON.stringify({ public_token: publicToken })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error('exchange failed (' + res.status + '): ' + (body.error || res.statusText));
+    return body;
+  }
+
+  $('start').addEventListener('click', async () => {
+    $('status').textContent = '';
+    $('log').innerHTML = '';
+    const base = $('apiBase').value.trim().replace(/\/$/, '');
+    const token = $('accessToken').value.trim();
+    const kind = $('kind').value;
+
+    if (!base || !token) {
+      $('status').textContent = 'Enter the API base URL and your access token.';
+      $('status').className = 'row err';
+      return;
+    }
+    enabled(true);
+
+    try {
+      log('Requesting link_token from ' + base + '/plaid/link-token …');
+      const linkToken = await getLinkToken(base, token, kind);
+      log('Got link_token. Opening Plaid Link (' + kind + ')…');
+
+      linkHandler = Plaid.create({
+        token: linkToken,
+        onSuccess: async (publicToken, metadata) => {
+          log('Link success: public_token received, institution: ' + (metadata.institution ? metadata.institution.name : 'unknown'));
+          try {
+            const result = await exchange(base, token, publicToken);
+            log('Exchange complete.', 'ok');
+            log(JSON.stringify(result, null, 2), 'ok');
+            $('status').textContent = 'Account linked: ' + (result.institution_name || 'item ' + result.item_id);
+            $('status').className = 'row ok';
+          } catch (e) {
+            log(e.message, 'err');
+            $('status').textContent = e.message;
+            $('status').className = 'row err';
+          } finally {
+            enabled(false);
+          }
+        },
+        onExit: (err, metadata) => {
+          if (err) {
+            log('Link error: ' + err.error_message + ' (' + err.error_type + ')', 'err');
+            $('status').textContent = err.error_message;
+            $('status').className = 'row err';
+          } else {
+            log('Link exited: ' + (metadata.status || 'unknown'));
+            $('status').textContent = 'Link closed.';
+          }
+          enabled(false);
+        },
+        onEvent: (eventName, metadata) => {
+          log('Link event: ' + eventName);
+        },
+        receivedRedirectUri: null,
+      });
+
+      linkHandler.open();
+    } catch (e) {
+      log(e.message, 'err');
+      $('status').textContent = e.message;
+      $('status').className = 'row err';
+      enabled(false);
+    }
+  });
+
+  // Enable the button once both fields have content.
+  function checkReady() {
+    $('start').disabled = !($('apiBase').value.trim() && $('accessToken').value.trim());
+  }
+  $('apiBase').addEventListener('input', checkReady);
+  $('accessToken').addEventListener('input', checkReady);
+  checkReady();
+})();
+</script>
+</body>
+</html>
